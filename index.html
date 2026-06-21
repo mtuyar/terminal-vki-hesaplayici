@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VKİ Hesaplayıcı — C Simülatörü</title>
+<meta name="description" content="Terminalde çalışan bir C programı simülasyonu: Vücut Kitle İndeksi (VKİ / BMI) hesaplayıcı." />
+<style>
+  :root {
+    --bg: #0c0c0c;
+    --term-bg: #1a1b26;
+    --green: #9ece6a;
+    --cyan: #7dcfff;
+    --yellow: #e0af68;
+    --red: #f7768e;
+    --magenta: #bb9af7;
+    --fg: #c0caf5;
+    --dim: #565f89;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg);
+    font-family: "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+  }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+    background:
+      radial-gradient(circle at 20% 0%, #1f2335 0%, #0c0c0c 60%);
+  }
+  .window {
+    width: 100%; max-width: 760px;
+    background: var(--term-bg);
+    border-radius: 10px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.6);
+    overflow: hidden;
+    border: 1px solid #2a2e44;
+  }
+  .titlebar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px;
+    background: #16161e;
+    border-bottom: 1px solid #2a2e44;
+  }
+  .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .dot.r { background: #ff5f56; }
+  .dot.y { background: #ffbd2e; }
+  .dot.g { background: #27c93f; }
+  .title {
+    color: var(--dim); font-size: 13px; margin-left: 8px;
+    user-select: none;
+  }
+  #screen {
+    padding: 16px 18px 22px;
+    height: 70vh; min-height: 360px;
+    overflow-y: auto;
+    font-size: 14px; line-height: 1.55;
+    color: var(--fg);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  #screen::-webkit-scrollbar { width: 8px; }
+  #screen::-webkit-scrollbar-thumb { background: #2a2e44; border-radius: 4px; }
+  .green { color: var(--green); }
+  .cyan { color: var(--cyan); }
+  .yellow { color: var(--yellow); }
+  .red { color: var(--red); }
+  .magenta { color: var(--magenta); }
+  .dim { color: var(--dim); }
+  .bold { font-weight: 700; }
+  .inputline { display: inline; }
+  #cmd {
+    background: transparent; border: none; outline: none;
+    color: var(--green); font: inherit;
+    caret-color: var(--green);
+    width: 60%;
+  }
+  .cursor {
+    display: inline-block; width: 8px; height: 16px;
+    background: var(--green); vertical-align: text-bottom;
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .hint { color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+      <span class="title">mtuyar@terminal: ~/vki — gcc vki.c -o vki &amp;&amp; ./vki</span>
+    </div>
+    <div id="screen" onclick="document.getElementById('cmd') && document.getElementById('cmd').focus()"></div>
+  </div>
+
+<script>
+const screen = document.getElementById('screen');
+let resolveInput = null;
+
+function el(html) {
+  const span = document.createElement('span');
+  span.innerHTML = html;
+  screen.appendChild(span);
+  screen.scrollTop = screen.scrollHeight;
+  return span;
+}
+function line(html='') { el(html + '\n'); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function typeLine(html, speed=12) {
+  const span = el('');
+  // strip tags for typing effect but keep final formatted
+  const tmp = document.createElement('span'); tmp.innerHTML = html;
+  const text = tmp.textContent;
+  for (let i = 0; i < text.length; i++) {
+    span.textContent += text[i];
+    screen.scrollTop = screen.scrollHeight;
+    await sleep(speed);
+  }
+  span.innerHTML = html + '\n';
+}
+
+function ask(promptHtml) {
+  return new Promise(res => {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = promptHtml + ' ';
+    const input = document.createElement('input');
+    input.id = 'cmd';
+    input.type = 'text';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    wrap.appendChild(input);
+    screen.appendChild(wrap);
+    input.focus();
+    screen.scrollTop = screen.scrollHeight;
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        const val = input.value;
+        input.disabled = true;
+        input.removeAttribute('id');
+        res(val);
+      }
+    });
+  });
+}
+
+function num(val) {
+  if (val === null || val === undefined) return NaN;
+  return parseFloat(String(val).replace(',', '.'));
+}
+
+function kategori(vki) {
+  if (vki < 18.5)  return ['Zayif (dusuk kilolu)', 'yellow'];
+  if (vki < 25)    return ['Normal kilolu', 'green'];
+  if (vki < 30)    return ['Fazla kilolu', 'yellow'];
+  if (vki < 35)    return ['Obez (1. derece)', 'red'];
+  if (vki < 40)    return ['Obez (2. derece)', 'red'];
+  return ['Asiri obez (3. derece)', 'red'];
+}
+
+function bar(vki) {
+  // simple ASCII gauge 15 - 40
+  const min = 15, max = 40, width = 30;
+  let pos = Math.round((Math.min(Math.max(vki, min), max) - min) / (max - min) * (width - 1));
+  let s = '';
+  for (let i = 0; i < width; i++) s += (i === pos) ? '●' : '─';
+  return s;
+}
+
+async function boot() {
+  await typeLine('<span class="dim">$ gcc vki.c -o vki</span>', 14);
+  await sleep(250);
+  await typeLine('<span class="dim">$ ./vki</span>', 18);
+  line();
+  line('<span class="cyan bold">╔══════════════════════════════════════════╗</span>');
+  line('<span class="cyan bold">║      VKİ (Vücut Kitle İndeksi) HESAPLAYICI ║</span>');
+  line('<span class="cyan bold">║              C Simülatörü v1.0             ║</span>');
+  line('<span class="cyan bold">╚══════════════════════════════════════════╝</span>');
+  line();
+  await run();
+}
+
+async function run() {
+  let kilo, boy;
+  while (true) {
+    const kStr = await ask('<span class="green">Kilonuzu girin (kg):</span>');
+    kilo = num(kStr);
+    line('<span class="green">Kilonuzu girin (kg):</span> ' + (kStr||''));
+    if (!isNaN(kilo) && kilo > 0 && kilo < 500) break;
+    line('<span class="red">  ! Geçersiz değer. Pozitif bir sayı girin (örn: 72.5)</span>');
+  }
+  while (true) {
+    const bStr = await ask('<span class="green">Boyunuzu girin (cm):</span>');
+    boy = num(bStr);
+    line('<span class="green">Boyunuzu girin (cm):</span> ' + (bStr||''));
+    if (!isNaN(boy) && boy > 50 && boy < 280) break;
+    line('<span class="red">  ! Geçersiz değer. cm cinsinden girin (örn: 178)</span>');
+  }
+
+  const m = boy / 100;
+  const vki = kilo / (m * m);
+  const [kat, renk] = kategori(vki);
+
+  await sleep(300);
+  line();
+  line('<span class="dim">  hesaplaniyor...</span>');
+  await sleep(450);
+  line();
+  line('<span class="magenta bold">────────────── SONUÇ ──────────────</span>');
+  line('  Kilo   : <span class="cyan">' + kilo.toFixed(1) + ' kg</span>');
+  line('  Boy    : <span class="cyan">' + boy.toFixed(0) + ' cm</span>');
+  line('  <span class="bold">VKİ    : <span class="' + renk + '">' + vki.toFixed(1) + '</span></span>');
+  line('  Durum  : <span class="' + renk + ' bold">' + kat + '</span>');
+  line();
+  line('  <span class="dim">15</span> ' + '<span class="'+renk+'">'+bar(vki)+'</span>' + ' <span class="dim">40</span>');
+  line('  <span class="dim">     zayıf  | normal |  kilolu  |   obez</span>');
+  line('<span class="magenta bold">────────────────────────────────────</span>');
+  line();
+
+  const again = await ask('<span class="yellow">Tekrar hesapla? (e/h):</span>');
+  line('<span class="yellow">Tekrar hesapla? (e/h):</span> ' + again);
+  if (String(again).trim().toLowerCase().startsWith('e')) {
+    line();
+    await run();
+  } else {
+    line();
+    line('<span class="green">Program sonlandırıldı. Sağlıklı günler! 🌿</span>');
+    line('<span class="dim">$ <span class="cursor"></span></span>');
+  }
+}
+
+boot();
+</script>
+</body>
+</html>
